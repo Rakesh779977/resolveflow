@@ -3,9 +3,10 @@ import {
   Activity, ArrowDownLeft, ArrowRight, Bot, BrainCircuit, Check, CheckCircle2,
   ChevronDown, CircleAlert, FileSearch, FileText, Globe2, Inbox,
   Layers3, LoaderCircle, Menu, Plus, RefreshCw, Search, ShieldCheck,
-  Sparkles, Upload, X, Zap,
+  Sparkles, Upload, X, Zap, LogOut,
 } from 'lucide-react';
-import { api } from './lib/api';
+import { api, setCsrfToken } from './lib/api';
+import type { AuthUser } from './lib/api';
 import type { AppMeta, ResolveCase } from './types';
 
 const agents = [
@@ -25,7 +26,7 @@ function statusLabel(status: string) {
   return status.replaceAll('_', ' ');
 }
 
-function App() {
+function WorkspaceApp({ onLogout }: { onLogout: () => void }) {
   const [cases, setCases] = useState<ResolveCase[]>([]);
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [meta, setMeta] = useState<AppMeta | null>(null);
@@ -147,7 +148,7 @@ function App() {
 
         <div className="sidebar-bottom">
           <div className="plan-card"><div className="plan-icon"><Zap size={15} /></div><div><strong>Agentic resolution</strong><p>Six specialists, one workflow.</p></div></div>
-          <div className="profile-row"><div className="profile-avatar">RC</div><div className="profile-copy"><strong>Your workspace</strong><span>Local development</span></div><button className="icon-button" title="Refresh" onClick={() => void refresh()}><RefreshCw size={15} /></button></div>
+          <div className="profile-row"><div className="profile-avatar">RC</div><div className="profile-copy"><strong>Your workspace</strong><span>Local development</span></div><button className="icon-button" title="Refresh" onClick={() => void refresh()}><RefreshCw size={15} /></button><button className="icon-button" title="Sign out" onClick={onLogout}><LogOut size={15} /></button></div>
         </div>
       </aside>
 
@@ -248,6 +249,86 @@ function CreateCaseModal({ onClose, onCreate }: { onClose: () => void; onCreate:
     finally { setSaving(false); }
   };
   return <div className="modal-backdrop" role="presentation" onMouseDown={(event) => { if (event.target === event.currentTarget) onClose(); }}><form className="create-modal" onSubmit={(event) => void submit(event)}><div className="modal-heading"><div><div className="panel-kicker">NEW WORKFLOW</div><h2>Create a resolution case</h2><p>Give your agents the context they need to investigate.</p></div><button type="button" className="icon-button" onClick={onClose}><X size={18} /></button></div><label>Case title<input required minLength={3} value={title} onChange={(event) => setTitle(event.target.value)} placeholder="e.g. Refund not received for cancelled order" /></label><label>Issue category<select value={category} onChange={(event) => setCategory(event.target.value)}><option value="delivery">Delivery issue</option><option value="refund">Refund / return</option><option value="billing">Billing dispute</option><option value="warranty">Warranty claim</option><option value="booking">Booking / cancellation</option><option value="service">Service complaint</option><option value="other">Other</option></select></label><label>What happened?<textarea required minLength={10} rows={5} value={description} onChange={(event) => setDescription(event.target.value)} placeholder="Describe the timeline, what you expected, what happened and any communication so far…" /></label><label>What outcome are you looking for?<input value={outcome} onChange={(event) => setOutcome(event.target.value)} placeholder="e.g. Refund, replacement or written explanation" /></label>{error && <div className="form-error">{error}</div>}<div className="modal-actions"><button type="button" className="button-secondary" onClick={onClose}>Cancel</button><button className="button-primary" disabled={saving}>{saving ? <><LoaderCircle className="spin" size={16} />Creating…</> : <>Create case <ArrowRight size={16} /></>}</button></div></form></div>;
+}
+
+
+
+function App() {
+  const [user, setUser] = useState<AuthUser | null>(null);
+  const [checking, setChecking] = useState(true);
+  const [mode, setMode] = useState<'login' | 'register'>('login');
+  const [authError, setAuthError] = useState('');
+
+  useEffect(() => {
+    let active = true;
+    api.me()
+      .then((result) => {
+        if (!active) return;
+        setCsrfToken(result.csrf_token);
+        setUser(result.user);
+      })
+      .catch(() => { if (active) setUser(null); })
+      .finally(() => { if (active) setChecking(false); });
+    return () => { active = false; };
+  }, []);
+
+  const submitAuth = async (data: { name?: string; email: string; password: string }) => {
+    setAuthError('');
+    try {
+      const result = mode === 'register'
+        ? await api.register({ name: data.name || '', email: data.email, password: data.password })
+        : await api.login({ email: data.email, password: data.password });
+      setCsrfToken(result.csrf_token);
+      setUser(result.user);
+    } catch (error) {
+      setAuthError(error instanceof Error ? error.message : 'Authentication failed');
+    }
+  };
+
+  const logout = async () => {
+    try { await api.logout(); }
+    finally { setCsrfToken(''); setUser(null); setMode('login'); }
+  };
+
+  if (checking) return <div className="auth-screen"><div className="auth-card"><div className="brand-mark"><Sparkles size={19} /></div><p>Loading your secure workspace…</p></div></div>;
+  if (user) return <WorkspaceApp onLogout={() => void logout()} />;
+  return <AuthScreen mode={mode} onModeChange={(next) => { setMode(next); setAuthError(''); }} onSubmit={submitAuth} error={authError} />;
+}
+
+function AuthScreen({
+  mode, onModeChange, onSubmit, error,
+}: {
+  mode: 'login' | 'register';
+  onModeChange: (mode: 'login' | 'register') => void;
+  onSubmit: (data: { name?: string; email: string; password: string }) => Promise<void>;
+  error: string;
+}) {
+  const [name, setName] = useState('');
+  const [email, setEmail] = useState('');
+  const [password, setPassword] = useState('');
+  const [submitting, setSubmitting] = useState(false);
+  const submit = async (event: React.FormEvent) => {
+    event.preventDefault();
+    setSubmitting(true);
+    try { await onSubmit({ name, email, password }); }
+    finally { setSubmitting(false); }
+  };
+  return (
+    <main className="auth-screen">
+      <form className="auth-card" onSubmit={(event) => void submit(event)}>
+        <div className="auth-brand"><div className="brand-mark"><Sparkles size={19} /></div><div className="brand-name">resolve<span>flow</span></div></div>
+        <div className="panel-kicker">SECURE CASE WORKSPACE</div>
+        <h1>{mode === 'login' ? 'Welcome back.' : 'Create your workspace.'}</h1>
+        <p className="auth-copy">{mode === 'login' ? 'Sign in to access your cases, evidence and resolution workflows.' : 'Create an account to securely manage your cases and documents.'}</p>
+        {mode === 'register' && <label>Your name<input autoComplete="name" minLength={2} maxLength={120} required value={name} onChange={(event) => setName(event.target.value)} placeholder="Full name" /></label>}
+        <label>Email address<input autoComplete="email" type="email" required value={email} onChange={(event) => setEmail(event.target.value)} placeholder="you@example.com" /></label>
+        <label>Password<input autoComplete={mode === 'login' ? 'current-password' : 'new-password'} type="password" minLength={mode === 'register' ? 10 : 1} maxLength={128} required value={password} onChange={(event) => setPassword(event.target.value)} placeholder={mode === 'register' ? 'At least 10 characters' : 'Your password'} /></label>
+        {error && <div className="form-error">{error}</div>}
+        <button className="button-primary auth-submit" disabled={submitting}>{submitting ? 'Please wait…' : mode === 'login' ? 'Sign in' : 'Create account'} <ArrowRight size={16} /></button>
+        <p className="auth-switch">{mode === 'login' ? 'New to ResolveFlow?' : 'Already have an account?'} <button type="button" onClick={() => onModeChange(mode === 'login' ? 'register' : 'login')}>{mode === 'login' ? 'Create an account' : 'Sign in'}</button></p>
+      </form>
+    </main>
+  );
 }
 
 export default App;
