@@ -1,15 +1,44 @@
 services:
+  db:
+    image: pgvector/pgvector:pg16
+    environment:
+      POSTGRES_DB: resolveflow
+      POSTGRES_USER: resolveflow
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-resolveflow-local-change-me}
+    volumes:
+      - resolveflow_postgres:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U resolveflow -d resolveflow"]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+    restart: unless-stopped
+
   api:
     build:
       context: .
       dockerfile: backend/Dockerfile
-    env_file: .env
+    env_file:
+      - path: .env
+        required: false
     environment:
-      RESOLVEFLOW_DATABASE_URL: sqlite:///./data/resolveflow.db
+      RESOLVEFLOW_ENV: ${RESOLVEFLOW_ENV:-development}
+      RESOLVEFLOW_DATABASE_URL: postgresql+psycopg://resolveflow:${POSTGRES_PASSWORD:-resolveflow-local-change-me}@db:5432/resolveflow
+      RESOLVEFLOW_CHECKPOINT_PATH: /app/data/checkpoints.sqlite
+      RESOLVEFLOW_CORS_ORIGINS: ${RESOLVEFLOW_CORS_ORIGINS:-http://localhost:5173}
+      RESOLVEFLOW_DEMO_MODE: ${RESOLVEFLOW_DEMO_MODE:-true}
+      RESOLVEFLOW_SECRET_KEY: ${RESOLVEFLOW_SECRET_KEY:-dev-only-change-me}
+      RESOLVEFLOW_COOKIE_SECURE: ${RESOLVEFLOW_COOKIE_SECURE:-false}
+      RESOLVEFLOW_GOOGLE_API_KEY: ${RESOLVEFLOW_GOOGLE_API_KEY:-}
+      RESOLVEFLOW_OPENAI_API_KEY: ${RESOLVEFLOW_OPENAI_API_KEY:-}
+      RESOLVEFLOW_TAVILY_API_KEY: ${RESOLVEFLOW_TAVILY_API_KEY:-}
     ports:
       - "8000:8000"
     volumes:
       - resolveflow_data:/app/data
+    depends_on:
+      db:
+        condition: service_healthy
     restart: unless-stopped
 
   web:
@@ -17,7 +46,7 @@ services:
       context: ./frontend
       dockerfile: Dockerfile
       args:
-        VITE_API_URL: http://localhost:8000
+        VITE_API_URL: ${VITE_API_URL:-http://localhost:8000}
     ports:
       - "5173:80"
     depends_on:
@@ -26,3 +55,4 @@ services:
 
 volumes:
   resolveflow_data:
+  resolveflow_postgres:
