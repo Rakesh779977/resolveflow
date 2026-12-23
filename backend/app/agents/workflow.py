@@ -464,9 +464,9 @@ def build_resolution_graph() -> StateGraph:
     def summary_node(state: ResolutionState):
         decision = (state.get("approval") or {}).get("decision")
         if decision == "approve":
-            text = "Draft approved by the user. No external message was sent."
+            text = "Draft approved by the user. No email was sent by ResolveFlow."
         elif decision == "reject":
-            text = "Draft rejected by the user. No external message was sent."
+            text = "Draft rejected by the user. No email was sent by ResolveFlow."
         else:
             text = "The revision limit was reached. Edit the draft directly or close the case."
         data = {"text": text, "decision": decision or "unspecified"}
