@@ -164,6 +164,13 @@ Uploads are limited by `RESOLVEFLOW_MAX_UPLOAD_BYTES` (default 12 MB) and extrac
 
 ## Docker
 
+Docker Compose runs the API, React frontend and PostgreSQL with pgvector. The database and LangGraph checkpoint files use persistent Docker volumes.
+
+1. Copy `.env.example` to `.env`.
+2. Set a strong `POSTGRES_PASSWORD` and `RESOLVEFLOW_SECRET_KEY` in `.env`.
+3. Keep `RESOLVEFLOW_DEMO_MODE=true` for deterministic local demonstrations, or configure a supported provider key and set it to false.
+4. Start the stack:
+
 ```bash
 docker compose up --build
 ```
@@ -188,12 +195,12 @@ pytest -v
 
 This starter is designed for local development and portfolio enhancement, not for immediate public production use:
 
-- No user authentication or tenant isolation is implemented yet. Do not expose it publicly with real user documents.
+- The current local workspace fallback is disabled in production but does not provide a production-ready registration/login experience. Do not expose this build publicly with real user documents until full authentication, CSRF protection, tenant isolation and authorization are implemented.
 - File contents and extracted text are untrusted input. The workflow prompts agents not to follow document instructions, but prompt-injection defenses need adversarial testing.
 - LLM output is not guaranteed correct. Treat policy summaries and recommendations as assistance, not legal advice.
 - Web search is optional; without Tavily, research is clearly marked unavailable rather than fabricated.
 - Human approval records an approval decision only. No email, refund, claim or external action is executed.
-- The current workflow persists final case outputs but does not use a durable LangGraph checkpointer. Add a PostgreSQL checkpointer before implementing long-running resumable workflows.
+- The workflow uses a LangGraph checkpointer (SQLite locally; PostgreSQL checkpointer support is installed for PostgreSQL deployments). Checkpoint lifecycle and concurrent-worker behavior still need production load testing.
 - Production operation needs authentication, authorization, secrets management, retention/deletion controls, audit review, structured logs, monitoring and rate limits.
 
 ## Roadmap for your next enhancements
