@@ -1,52 +1,46 @@
 from __future__ import annotations
 
-import sqlite3
+from typing import Any
 
-_saver = None
-_context = None
-_connection = None
+_saver: Any = None
+_context: Any = None
 
 
-def get_checkpointer():
-    """Return a durable LangGraph checkpointer.
-
-    PostgreSQL deployments use PostgresSaver. SQLite deployments, including the
-    automated test database, use SqliteSaver on a file. Neither path stores
-    checkpoints in an in-memory dictionary.
-    """
-    global _saver, _context, _connection
+async def initialize_checkpointer() -> None:
+    """Open an async, durable LangGraph checkpointer for the application lifespan."""
+    global _saver, _context
     if _saver is not None:
-        return _saver
+        return
+
     from app.config import get_settings
 
     settings = get_settings()
     if settings.checkpoint_postgres_url and settings.environment != "test":
-        from langgraph.checkpoint.postgres import PostgresSaver
+        from langgraph.checkpoint.postgres.aio import AsyncPostgresSaver
 
-        _context = PostgresSaver.from_conn_string(settings.checkpoint_postgres_url)
-        _saver = _context.__enter__()
-        _saver.setup()
-        return _saver
+        _context = AsyncPostgresSaver.from_conn_string(settings.checkpoint_postgres_url)
+    else:
+        from langgraph.checkpoint.sqlite.aio import AsyncSqliteSaver
 
-    from langgraph.checkpoint.sqlite import SqliteSaver
+        settings.checkpoint_path.parent.mkdir(parents=True, exist_ok=True)
+        _context = AsyncSqliteSaver.from_conn_string(str(settings.checkpoint_path))
 
-    settings.checkpoint_path.parent.mkdir(parents=True, exist_ok=True)
-    _connection = sqlite3.connect(str(settings.checkpoint_path), check_same_thread=False)
-    _saver = SqliteSaver(_connection)
-    if hasattr(_saver, "setup"):
-        _saver.setup()
+    _saver = await _context.__aenter__()
+    await _saver.setup()
+
+
+def get_checkpointer():
+    if _saver is None:
+        raise RuntimeError("LangGraph checkpointer has not been initialized. Call initialize_checkpointer() during application startup.")
     return _saver
 
 
-def reset_checkpointer() -> None:
-    global _saver, _context, _connection
+async def reset_checkpointer() -> None:
+    global _saver, _context
     if _context is not None:
-        _context.__exit__(None, None, None)
-    if _connection is not None:
-        _connection.close()
+        await _context.__aexit__(None, None, None)
     _saver = None
     _context = None
-    _connection = None
 
 
 def checkpoint_backend_name() -> str:
