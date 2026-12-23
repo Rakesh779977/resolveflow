@@ -12,6 +12,7 @@ from sqlalchemy import desc, select
 from sqlalchemy.orm import Session, selectinload
 
 from app.agents.workflow import get_compiled_graph
+from app.auth import get_current_user, require_csrf
 from app.config import get_settings
 from app.database import get_db
 from app.models import AgentEvent, Case, CaseDocument, DocumentChunk, User
@@ -21,29 +22,6 @@ from app.services.retrieval import embed_documents
 
 logger = logging.getLogger(__name__)
 router = APIRouter(prefix="/api")
-LOCAL_USER_EMAIL = "local-demo@resolveflow.local"
-
-
-def _workspace_user(db: Session) -> User:
-    """Provide an isolated local workspace; never silently enable anonymous production access."""
-    if get_settings().environment == "production":
-        raise HTTPException(
-            status_code=503,
-            detail="Authentication is not configured. The local workspace is disabled in production.",
-        )
-    user = db.scalar(select(User).where(User.email == LOCAL_USER_EMAIL))
-    if user is None:
-        user = User(
-            email=LOCAL_USER_EMAIL,
-            name="Local Demo User",
-            password_hash="!local-workspace-no-login!",
-        )
-        db.add(user)
-        db.commit()
-        db.refresh(user)
-    return user
-
-
 def _case_or_404(db: Session, case_id: str, user_id: str) -> Case:
     case = db.scalar(
         select(Case)
@@ -160,8 +138,7 @@ def meta():
 
 
 @router.get("/cases")
-def list_cases(db: Session = Depends(get_db)):
-    user = _workspace_user(db)
+def list_cases(db: Session = Depends(get_db), user: User = Depends(get_current_user)):
     cases = db.scalars(
         select(Case)
         .options(selectinload(Case.documents), selectinload(Case.events))
@@ -172,8 +149,7 @@ def list_cases(db: Session = Depends(get_db)):
 
 
 @router.post("/cases", status_code=201)
-def create_case(payload: CaseCreate, db: Session = Depends(get_db)):
-    user = _workspace_user(db)
+def create_case(payload: CaseCreate, db: Session = Depends(get_db), user: User = Depends(require_csrf)):
     case = Case(user_id=user.id, **payload.model_dump())
     db.add(case)
     db.commit()
@@ -181,14 +157,12 @@ def create_case(payload: CaseCreate, db: Session = Depends(get_db)):
 
 
 @router.get("/cases/{case_id}")
-def get_case(case_id: str, db: Session = Depends(get_db)):
-    user = _workspace_user(db)
+def get_case(case_id: str, db: Session = Depends(get_db), user: User = Depends(get_current_user)):
     return _serialize_case(_case_or_404(db, case_id, user.id))
 
 
 @router.post("/cases/{case_id}/documents", status_code=201)
-async def upload_document(case_id: str, file: UploadFile = File(...), db: Session = Depends(get_db)):
-    user = _workspace_user(db)
+async def upload_document(case_id: str, file: UploadFile = File(...), db: Session = Depends(get_db), user: User = Depends(require_csrf)):
     case = _case_or_404(db, case_id, user.id)
     settings = get_settings()
     if len(case.documents) >= settings.max_documents_per_case:
@@ -275,8 +249,7 @@ async def upload_document(case_id: str, file: UploadFile = File(...), db: Sessio
 
 
 @router.post("/cases/{case_id}/analyze")
-async def analyze_case(case_id: str, db: Session = Depends(get_db)):
-    user = _workspace_user(db)
+async def analyze_case(case_id: str, db: Session = Depends(get_db), user: User = Depends(require_csrf)):
     case = _case_or_404(db, case_id, user.id)
     if case.status == "analyzing":
         raise HTTPException(status_code=409, detail="Analysis is already running")
@@ -322,8 +295,7 @@ async def analyze_case(case_id: str, db: Session = Depends(get_db)):
 
 
 @router.post("/cases/{case_id}/approval")
-async def update_approval(case_id: str, payload: ApprovalRequest, db: Session = Depends(get_db)):
-    user = _workspace_user(db)
+async def update_approval(case_id: str, payload: ApprovalRequest, db: Session = Depends(get_db), user: User = Depends(require_csrf)):
     case = _case_or_404(db, case_id, user.id)
     if not case.communication.get("body"):
         raise HTTPException(status_code=409, detail="Run analysis and generate a draft before reviewing it")
@@ -356,8 +328,7 @@ async def update_approval(case_id: str, payload: ApprovalRequest, db: Session = 
 
 
 @router.post("/demo/seed", status_code=201)
-def create_demo_case(db: Session = Depends(get_db)):
-    user = _workspace_user(db)
+def create_demo_case(db: Session = Depends(get_db), user: User = Depends(require_csrf)):
     existing = db.scalar(
         select(Case).where(
             Case.user_id == user.id,
