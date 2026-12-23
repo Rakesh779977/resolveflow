@@ -54,7 +54,7 @@ flowchart TD
 
 ### Workflow state
 
-The LangGraph state contains case context, intake, document findings, research, evidence, plan, communication, execution mode and agent events. Case outputs are persisted in SQLAlchemy tables. This starter runs the graph as one request and persists the resulting state; durable graph checkpoint/resume across process restarts is a planned enhancement.
+The LangGraph state contains case context, intake, document findings, research, evidence, plan, communication, execution mode and agent events. Case outputs are persisted in SQLAlchemy tables. LangGraph execution uses an asynchronous checkpointer initialized and closed with the FastAPI application lifespan. SQLite is used for local development and PostgreSQL-backed checkpointing is selected when the application database URL points to PostgreSQL. Checkpoints are persisted so interrupted workflows can resume using the same thread identifier.
 
 ## Quick start (Windows PowerShell)
 
@@ -178,7 +178,7 @@ docker compose up --build
 - Frontend: <http://localhost:5173>
 - API: <http://localhost:8000>
 
-Docker uses a persistent local SQLite volume for a straightforward demo. For multi-user or public deployment, configure PostgreSQL, authentication, private object storage, rate limits and a durable job/checkpoint strategy.
+In this Compose setup, PostgreSQL stores application data and a persistent volume stores LangGraph's SQLite checkpoint database. The API selects PostgreSQL-backed LangGraph checkpointing when configured with a PostgreSQL database URL; the Compose environment currently sets a SQLite checkpoint path, so the checkpoint file is persisted independently. For multi-user or public deployment, add production authentication, private object storage, rate limits, backup/restore procedures and worker/concurrency testing.
 
 ## Optional LangSmith observability
 
