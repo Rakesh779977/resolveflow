@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import hashlib
+import logging
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
@@ -18,6 +19,7 @@ from app.schemas import ApprovalRequest, CaseCreate
 from app.services.document_parser import extract_text, split_into_chunks
 from app.services.retrieval import embed_documents
 
+logger = logging.getLogger(__name__)
 router = APIRouter(prefix="/api")
 LOCAL_USER_EMAIL = "local-demo@resolveflow.local"
 
@@ -307,14 +309,15 @@ async def analyze_case(case_id: str, db: Session = Depends(get_db)):
         db.commit()
         db.expire_all()
     except Exception as exc:
+        logger.exception("ResolveFlow analysis failed for case %s", case_id)
         db.rollback()
         failed_case = _case_or_404(db, case_id, user.id)
         failed_case.status = "analysis_failed"
         db.commit()
-        raise HTTPException(
-            status_code=500,
-            detail=f"Analysis failed: {type(exc).__name__}. Check backend logs.",
-        ) from exc
+        detail = f"Analysis failed: {type(exc).__name__}."
+        if get_settings().environment != "production":
+            detail += f" {str(exc)[:500]}"
+        raise HTTPException(status_code=500, detail=detail) from exc
     return _serialize_case(_case_or_404(db, case.id, user.id))
 
 
