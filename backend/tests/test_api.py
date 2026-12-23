@@ -35,7 +35,7 @@ def test_demo_workflow_and_human_approval(client):
     case_id = seeded.json()["id"]
 
     analysis = client.post(f"/api/cases/{case_id}/analyze")
-    assert analysis.status_code == 200
+    assert analysis.status_code == 200, analysis.text
     body = analysis.json()
     assert body["status"] == "awaiting_approval"
     assert body["analysis_mode"] == "demo"
