@@ -26,4 +26,10 @@ import pytest  # noqa: E402
 @pytest.fixture
 def client():
     with TestClient(app) as test_client:
+        registered = test_client.post(
+            "/auth/register",
+            json={"name": "Test User", "email": "test-user@example.com", "password": "test-password-123"},
+        )
+        assert registered.status_code == 201, registered.text
+        test_client.headers.update({"X-CSRF-Token": registered.json()["csrf_token"]})
         yield test_client
